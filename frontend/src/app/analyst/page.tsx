@@ -13,17 +13,16 @@ type Msg = {
 };
 
 const SUGGESTIONS = [
-  "Which incident should I handle first?",
-  "What happened in incident #42?",
-  "What is the recommended action for #42?",
-  "Show the MITRE techniques for #43",
-  "Which incidents are awaiting approval?",
-  "Which incidents did the model flag as false positive?",
+  "Which incident should I review first?",
+  "Why was incident #4821 flagged?",
+  "What techniques are in incident #4820?",
+  "Which incidents are pending review?",
+  "Which incidents are classified false positive?",
 ];
 
 const GREETING: Msg = {
   role: "analyst",
-  text: "Hello. Ask me about any incident, for example its timeline, evidence, affected assets or recommended action.",
+  text: "Hello. Ask me about an incident or the review queue.",
 };
 
 export default function Analyst() {
@@ -64,7 +63,7 @@ export default function Analyst() {
     <div className="space-y-4">
       <div>
         <h1 className="text-xl font-semibold">AI analyst</h1>
-        <p className="mono text-xs" style={{ color: "var(--muted)" }}>Answers are based on incident evidence</p>
+        <p className="mono text-xs" style={{ color: "var(--muted)" }}>Answers come from incident evidence</p>
       </div>
 
       <Panel>
@@ -137,7 +136,7 @@ export default function Analyst() {
           <input
             value={input}
             onChange={(e) => setInput(e.target.value)}
-            placeholder="Ask about an incident…"
+            placeholder="Ask about an incident or the review queue…"
             aria-label="Your question"
             className="flex-1 border bg-[var(--bg)] px-3 py-2 text-sm"
           />
