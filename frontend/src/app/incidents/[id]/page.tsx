@@ -1,179 +1,50 @@
-// "use client";
-// import { useParams } from "next/navigation";
-// import { useEffect, useState } from "react";
-// import { Incident, decide, getIncident } from "@/lib/api";
-// import { Panel, RiskBar, SeverityTag, StatusPill } from "@/components/ui";
-
-// export default function IncidentDetail() {
-//   const { id } = useParams<{ id: string }>();
-//   const [inc, setInc] = useState<Incident | null>(null);
-//   const [busy, setBusy] = useState(false);
-
-//   useEffect(() => { getIncident(Number(id)).then((i) => setInc(i ?? null)); }, [id]);
-//   if (!inc) return <p style={{ color: "var(--muted)" }}>Loading…</p>;
-
-//   async function act(d: "approve" | "reject") {
-//     setBusy(true);
-//     await decide(inc!.id, d);
-//     setInc(await getIncident(inc!.id).then((i) => (i ? { ...i } : null)));
-//     setBusy(false);
-//   }
-
-//   return (
-//     <div className="space-y-5">
-//       <div>
-//         <div className="flex flex-wrap items-center gap-4">
-//           <h1 className="text-xl font-semibold">Incident #{inc.id}</h1>
-//           <SeverityTag s={inc.severity} />
-//           <RiskBar value={inc.risk} />
-//           <StatusPill s={inc.status} />
-//         </div>
-//         <p className="mt-1" style={{ color: "var(--muted)" }}>{inc.title}</p>
-//       </div>
-
-//       <div className="grid gap-5 lg:grid-cols-[1.1fr_0.9fr]">
-//         <div className="space-y-5">
-//           <Panel title="Attack timeline">
-//             <ol className="space-y-3 border-l pl-4 text-sm" style={{ borderColor: "var(--border)" }}>
-//               {inc.timeline.map((t) => (
-//                 <li key={t.time + t.event}>
-//                   <span className="mono mr-2" style={{ color: "var(--data)" }}>{t.time}</span>{t.event}
-//                 </li>
-//               ))}
-//             </ol>
-//           </Panel>
-
-//           <Panel title="MITRE ATT&CK">
-//             <div className="flex flex-wrap gap-2">
-//               {inc.mitre.map((m) => (
-//                 <span key={m} className="mono border px-2 py-1 text-xs" style={{ borderColor: "var(--border)", color: "var(--muted)" }}>{m}</span>
-//               ))}
-//             </div>
-//           </Panel>
-
-//           <Panel title="Threat intelligence — OTX">
-//             {inc.intel.length === 0 && <p className="text-sm" style={{ color: "var(--muted)" }}>No known indicators.</p>}
-//             {inc.intel.map((t) => (
-//               <p key={t.ip} className="text-sm">
-//                 <span className="mono" style={{ color: "var(--data)" }}>{t.ip}</span>
-//                 <span style={{ color: "var(--muted)" }}> — {t.verdict}, {t.reports} reports</span>
-//               </p>
-//             ))}
-//           </Panel>
-
-//           <Panel title="Affected assets">
-//             <p className="mono text-sm">{inc.assets.join(", ")}</p>
-//           </Panel>
-//         </div>
-
-//         <Panel title="AI analyst" className="h-fit" action={<span className="h-1.5 w-1.5 rounded-full" style={{ background: "var(--accent)" }} />}>
-//           <p className="text-sm leading-relaxed">{inc.ai.summary}</p>
-
-//           <p className="mt-4 text-xs" style={{ color: "var(--muted)" }}>Evidence</p>
-//           <ul className="mt-1.5 space-y-1 text-sm">
-//             {inc.ai.evidence.map((e) => (
-//               <li key={e} className="flex gap-2">
-//                 <span style={{ color: "var(--muted)" }}>–</span><span className="mono text-xs" style={{ color: "var(--text)" }}>{e}</span>
-//               </li>
-//             ))}
-//           </ul>
-
-//           <p className="mt-4 text-xs" style={{ color: "var(--muted)" }}>Recommended action</p>
-//           <p className="mt-1.5 text-sm">{inc.ai.recommendation}</p>
-
-//           {inc.status === "awaiting_approval" ? (
-//             <div className="mt-5 flex gap-3">
-//               <button disabled={busy} onClick={() => act("approve")}
-//                 className="flex-1 border px-4 py-2 text-sm font-medium disabled:opacity-50"
-//                 style={{ borderColor: "var(--accent)", color: "var(--accent)" }}>
-//                 Approve
-//               </button>
-//               <button disabled={busy} onClick={() => act("reject")}
-//                 className="flex-1 border px-4 py-2 text-sm font-medium disabled:opacity-50"
-//                 style={{ borderColor: "var(--critical)", color: "var(--critical)" }}>
-//                 Reject
-//               </button>
-//             </div>
-//           ) : (
-//             <p className="mt-5 text-sm capitalize" style={{ color: "var(--muted)" }}>Status: {inc.status.replace("_", " ")}</p>
-//           )}
-//         </Panel>
-//       </div>
-//     </div>
-//   );
-// }
-
-
-
 "use client";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
-import { Incident, decide, getIncident, outcomeOf } from "@/lib/api";
-import { ConfusionTag, Notice, Panel, PredictionTag, RiskBar, SeverityTag, Skeleton, StatusPill } from "@/components/ui";
+import { FEATURE_GROUPS, FEATURE_META } from "@/lib/features";
+import { mitreName, mitreUrl } from "@/lib/features";
+import { Incident, VERDICT_META, fmtFeatureValue, getIncident } from "@/lib/api";
+import ReviewControls from "@/components/ReviewControls";
+import { Notice, Panel, ProbBar, Skeleton, StatusPill, VerdictTag } from "@/components/ui";
 
-// "T1059.001 PowerShell" -> { id: "T1059.001", name: "PowerShell", url }
-function parseMitre(raw: string) {
-  const [id, ...rest] = raw.split(" ");
-  return { id, name: rest.join(" "), url: `https://attack.mitre.org/techniques/${id.replace(".", "/")}/` };
-}
+const when = (iso: string) => new Date(iso).toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
 
 export default function IncidentDetail() {
   const { id } = useParams<{ id: string }>();
   const [inc, setInc] = useState<Incident | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [confirming, setConfirming] = useState<"approve" | "reject" | null>(null);
-  const [actionError, setActionError] = useState<string | null>(null);
+
+  async function load() {
+    const fresh = await getIncident(Number(id));
+    setInc(fresh ? { ...fresh } : null);
+  }
 
   useEffect(() => {
     let cancelled = false;
-    setLoading(true);
-    setError(null);
     getIncident(Number(id))
-      .then((i) => { if (!cancelled) setInc(i ?? null); })
+      .then((i) => { if (!cancelled) setInc(i ? { ...i } : null); })
       .catch((e) => { if (!cancelled) setError(e instanceof Error ? e.message : "Failed to load incident"); })
       .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
   }, [id]);
 
-  async function act(d: "approve" | "reject") {
-    if (!inc) return;
-    setBusy(true);
-    setActionError(null);
-    try {
-      await decide(inc.id, d);
-      const fresh = await getIncident(inc.id);
-      setInc(fresh ? { ...fresh } : null);
-      setConfirming(null);
-    } catch (e) {
-      setActionError(e instanceof Error ? e.message : "Action failed. Please try again.");
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  const back = (
-    <Link href="/incidents" className="mono text-xs hover:underline" style={{ color: "var(--muted)" }}>
-      ← All incidents
-    </Link>
-  );
+  const back = <Link href="/incidents" className="mono text-xs hover:underline" style={{ color: "var(--muted)" }}>← All incidents</Link>;
 
   if (loading) {
     return (
       <div className="space-y-5">
-        <Skeleton className="h-4 w-28" />
-        <Skeleton className="h-8 w-80" />
-        <div className="grid gap-5 lg:grid-cols-[1.1fr_0.9fr]">
-          <Skeleton className="h-72" />
-          <Skeleton className="h-72" />
-        </div>
+        <Skeleton className="h-4 w-28" /><Skeleton className="h-8 w-80" />
+        <Skeleton className="h-36" />
+        <div className="grid gap-5 lg:grid-cols-[1.1fr_0.9fr]"><Skeleton className="h-72" /><Skeleton className="h-72" /></div>
       </div>
     );
   }
   if (error) return <div className="space-y-3">{back}<Notice kind="error">Could not load incident: {error}</Notice></div>;
   if (!inc) return <div className="space-y-3">{back}<Notice>Incident #{id} not found.</Notice></div>;
+
+  const m = VERDICT_META[inc.triage.verdict];
 
   return (
     <div className="space-y-5">
@@ -181,128 +52,100 @@ export default function IncidentDetail() {
       <div>
         <div className="flex flex-wrap items-center gap-4">
           <h1 className="text-xl font-semibold">Incident #{inc.id}</h1>
-          <SeverityTag s={inc.severity} />
-          <RiskBar value={inc.risk} />
-          <PredictionTag prediction={inc.prediction} />
+          <VerdictTag verdict={inc.review?.verdict ?? inc.triage.verdict} confidence={inc.review ? undefined : inc.triage.confidence} final={!!inc.review} />
           <StatusPill s={inc.status} />
-          {outcomeOf(inc) !== "unverified" && <ConfusionTag outcome={outcomeOf(inc)} />}
         </div>
         <p className="mt-1" style={{ color: "var(--muted)" }}>{inc.title}</p>
-        <p className="mono mt-1 text-xs" style={{ color: "var(--muted)" }}>Created {inc.created}</p>
+        <p className="mono mt-1 text-xs" style={{ color: "var(--muted)" }}>{when(inc.first_seen)} to {when(inc.last_seen)}</p>
       </div>
 
-      <div className="grid gap-5 lg:grid-cols-[1.1fr_0.9fr]">
-        <div className="space-y-5">
-          <Panel title="Attack timeline">
-            <ol className="space-y-4 border-l pl-4 text-sm" style={{ borderColor: "var(--border)" }}>
-              {inc.timeline.map((t) => (
-                <li key={t.time + t.event} className="relative">
-                  <span className="absolute -left-[21px] top-1.5 h-2 w-2 rounded-full" style={{ background: "var(--data)" }} aria-hidden="true" />
-                  <span className="mono mr-2" style={{ color: "var(--data)" }}>{t.time}</span>{t.event}
-                </li>
-              ))}
-            </ol>
-          </Panel>
+      <Panel title="Classification">
+        <ProbBar probs={inc.triage.probabilities} size="lg" />
+        <p className="mt-4 text-sm"><span style={{ color: m.color }}>{m.label}.</span> {m.meaning}</p>
+        <p className="mt-1 text-sm" style={{ color: "var(--muted)" }}>Suggested next step: {m.action}.</p>
+      </Panel>
 
-          <Panel title="MITRE ATT&CK">
-            <div className="flex flex-wrap gap-2">
-              {inc.mitre.map((m) => {
-                const t = parseMitre(m);
-                return (
-                  <a key={m} href={t.url} target="_blank" rel="noopener noreferrer"
-                     className="mono border px-2 py-1 text-xs hover:bg-[var(--panel-raised)]"
-                     style={{ borderColor: "var(--border)", color: "var(--muted)" }}
-                     title="Open on attack.mitre.org">
-                    <span style={{ color: "var(--data)" }}>{t.id}</span> {t.name} ↗
-                  </a>
-                );
-              })}
+      <div className="grid gap-5 lg:grid-cols-[1.1fr_0.9fr]">
+        <div className="min-w-0 space-y-5">
+          <Panel title="Incident summary">
+            <div className="space-y-4">
+              {FEATURE_GROUPS.map((g) => (
+                <div key={g}>
+                  <p className="text-xs font-medium" style={{ color: "var(--muted)" }}>{g}</p>
+                  <dl className="mt-1.5 grid grid-cols-2 gap-x-4 gap-y-2 sm:grid-cols-3">
+                    {FEATURE_META.filter((f) => f.group === g).map((f) => (
+                      <div key={f.key} title={f.hint}>
+                        <dt className="text-xs" style={{ color: "var(--muted)" }}>{f.label}</dt>
+                        <dd className="mono text-base tabular-nums">{fmtFeatureValue(f.key, inc.features[f.key])}</dd>
+                      </div>
+                    ))}
+                  </dl>
+                </div>
+              ))}
             </div>
           </Panel>
 
-          <Panel title="Threat intelligence — OTX">
-            {inc.intel.length === 0 && <Notice>No known indicators.</Notice>}
-            {inc.intel.map((t) => (
-              <p key={t.ip} className="text-sm">
-                <span className="mono" style={{ color: "var(--data)" }}>{t.ip}</span>
-                <span style={{ color: "var(--muted)" }}> — {t.verdict}, {t.reports} reports</span>
-              </p>
-            ))}
-          </Panel>
-
-          <Panel title="Affected assets">
-            <div className="flex flex-wrap gap-2">
-              {inc.assets.map((a) => (
-                <span key={a} className="mono border px-2 py-1 text-xs" style={{ borderColor: "var(--border)" }}>{a}</span>
-              ))}
+          <Panel title={`Evidence rows (${inc.evidence.length} of ${inc.features.n_evidence_rows})`}>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead style={{ color: "var(--muted)" }}>
+                  <tr className="border-b" style={{ borderColor: "var(--border)" }}>
+                    <th className="pb-2 font-normal">Time</th><th className="font-normal">Alert</th><th className="font-normal">Entity</th>
+                    <th className="font-normal">Role</th><th className="font-normal">Technique</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {inc.evidence.slice(0, 15).map((r, i) => (
+                    <tr key={i} className="border-b align-top" style={{ borderColor: "var(--border)" }}>
+                      <td className="mono py-2 pr-3 whitespace-nowrap" style={{ color: "var(--data)" }}>{new Date(r.Timestamp).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</td>
+                      <td className="py-2 pr-3">{r.AlertTitle ?? `Alert ${r.AlertId}`}</td>
+                      <td className="mono py-2 pr-3">{r.IpAddress ?? r.DeviceId ?? r.AccountSid ?? "—"}</td>
+                      <td className="py-2 pr-3" style={{ color: r.EvidenceRole === "Impacted" ? "var(--high)" : "var(--muted)" }}>{r.EvidenceRole ?? "—"}</td>
+                      <td className="mono py-2">{r.MitreTechniques?.replaceAll(";", ", ") || "—"}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             </div>
           </Panel>
         </div>
 
-        <Panel title="AI analyst" className="h-fit" action={<span className="h-1.5 w-1.5 rounded-full" style={{ background: "var(--accent)" }} aria-hidden="true" />}>
-          <p className="text-sm leading-relaxed">{inc.ai.summary}</p>
-
-          <p className="mt-4 text-xs" style={{ color: "var(--muted)" }}>Evidence</p>
-          <ul className="mt-1.5 space-y-1 text-sm">
-            {inc.ai.evidence.map((e) => (
-              <li key={e} className="flex gap-2">
-                <span style={{ color: "var(--muted)" }}>–</span>
-                <span className="mono text-xs" style={{ color: "var(--text)" }}>{e}</span>
-              </li>
-            ))}
-          </ul>
-
-          <p className="mt-4 text-xs" style={{ color: "var(--muted)" }}>Recommended action</p>
-          <p className="mt-1.5 text-sm">{inc.ai.recommendation}</p>
-
-          {inc.status === "awaiting_approval" ? (
-            <div className="mt-5">
-              {confirming === null ? (
-                <div className="flex gap-3">
-                  <button onClick={() => setConfirming("approve")}
-                    className="flex-1 border px-4 py-2 text-sm font-medium"
-                    style={{ borderColor: "var(--accent)", color: "var(--accent)" }}>
-                    Approve
-                  </button>
-                  <button onClick={() => setConfirming("reject")}
-                    className="flex-1 border px-4 py-2 text-sm font-medium"
-                    style={{ borderColor: "var(--critical)", color: "var(--critical)" }}>
-                    Reject
-                  </button>
-                </div>
-              ) : null}
-              <p className="mono mt-2 text-[11px]" style={{ color: "var(--muted)" }}>
-                Approve confirms the AI was right (True Positive). Reject marks it a false alarm (False Positive).
+        <div className="min-w-0 space-y-5">
+          <Panel title="Analyst review">
+            <ReviewControls incident={inc} onDone={load} />
+            {!inc.review && (
+              <p className="mono mt-3 text-xs" style={{ color: "var(--muted)" }}>
+                Your label becomes the ground truth for this incident and feeds the agreement rate on the overview.
               </p>
-              {confirming !== null && (
-                <div className="space-y-3 border p-3" style={{ borderColor: confirming === "approve" ? "var(--accent)" : "var(--critical)" }}>
-                  <p className="text-sm">
-                    {confirming === "approve"
-                      ? "Approve this action? It will be executed automatically and logged in the audit trail."
-                      : "Reject this recommendation? No action will be executed. The decision is logged."}
-                  </p>
-                  <div className="flex gap-3">
-                    <button disabled={busy} onClick={() => act(confirming)}
-                      className="flex-1 border px-4 py-2 text-sm font-medium disabled:opacity-50"
-                      style={{ borderColor: confirming === "approve" ? "var(--accent)" : "var(--critical)", color: confirming === "approve" ? "var(--accent)" : "var(--critical)" }}>
-                      {busy ? "Working…" : `Confirm ${confirming}`}
-                    </button>
-                    <button disabled={busy} onClick={() => { setConfirming(null); setActionError(null); }}
-                      className="flex-1 border px-4 py-2 text-sm disabled:opacity-50"
-                      style={{ borderColor: "var(--border)", color: "var(--muted)" }}>
-                      Cancel
-                    </button>
-                  </div>
+            )}
+          </Panel>
+
+          <Panel title="MITRE ATT&CK techniques">
+            {inc.mitre.length === 0 ? <Notice>No techniques tagged on this incident.</Notice> : (
+              <div className="flex flex-wrap gap-2">
+                {inc.mitre.map((t) => (
+                  <a key={t} href={mitreUrl(t)} target="_blank" rel="noopener noreferrer" title="Open on attack.mitre.org"
+                    className="mono border px-2 py-1 text-xs hover:bg-[var(--panel-raised)]" style={{ borderColor: "var(--border)", color: "var(--muted)" }}>
+                    <span style={{ color: "var(--data)" }}>{t}</span> {mitreName(t)} ↗
+                  </a>
+                ))}
+              </div>
+            )}
+          </Panel>
+
+          <Panel title="Entities">
+            {([["IpAddress", inc.entities.ips], ["DeviceId", inc.entities.devices], ["AccountSid", inc.entities.accounts]] as const).map(([label, items]) => (
+              <div key={label} className="mb-3 last:mb-0">
+                <p className="text-xs" style={{ color: "var(--muted)" }}>{label} ({items.length})</p>
+                <div className="mt-1.5 flex flex-wrap gap-2">
+                  {items.length === 0 ? <span className="text-xs" style={{ color: "var(--muted)" }}>None</span> : items.map((e) => (
+                    <span key={e} className="mono border px-2 py-0.5 text-xs" style={{ borderColor: "var(--border)" }}>{e}</span>
+                  ))}
                 </div>
-              )}
-              {actionError && <div className="mt-2"><Notice kind="error">{actionError}</Notice></div>}
-            </div>
-          ) : (
-            <p className="mt-5 text-sm capitalize" style={{ color: "var(--muted)" }}>
-              Status: {inc.status.replaceAll("_", " ")}
-            </p>
-          )}
-        </Panel>
+              </div>
+            ))}
+          </Panel>
+        </div>
       </div>
     </div>
   );
